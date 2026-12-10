@@ -4,7 +4,7 @@ version = "0.1.2"
 description = "A Python library for game controller input handling"
 readme = "README.md"
 authors = [
-    { name = "windlx", email = "1418043337@qq.com" },
+    { name = "windlx" },
 ]
 requires-python = ">=3.12"
 dependencies = []
