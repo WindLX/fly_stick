@@ -1,14 +1,14 @@
 # 安装 fly_stick
 
-`fly_stick` 是 Linux evdev 操纵杆输入的 Rust/PyO3 扩展：打开设备、维护事件状态机都在 Rust 侧，包内没有 Python 业务逻辑，`src/fly_stick/__init__.py` 只把扩展模块 `fly_stick._core` 的公开名字再导出（`packages/fly_stick/src/fly_stick/__init__.py:7-27`）。发行名是 `fly-stick`，导入名是 `fly_stick`，两者不同，安装和 `import` 时不要混用。
+`fly_stick` 是 Linux evdev 与 Windows GameInput v0 操纵杆输入的 Rust/PyO3 扩展：打开设备、维护事件状态机都在 Rust 侧，包内没有 Python 业务逻辑，`src/fly_stick/__init__.py` 只把扩展模块 `fly_stick._core` 的公开名字再导出（`packages/fly_stick/src/fly_stick/__init__.py:7-27`）。发行名是 `fly-stick`，导入名是 `fly_stick`，两者不同，安装和 `import` 时不要混用。
 
 ## 环境前提
 
-- 操作系统为 Linux。扩展模块本身带平台门槛：`_core` 的定义外层是 `#[cfg(target_os = "linux")]` （`packages/fly_stick/src/lib.rs`）。
+- Linux 使用 evdev；Windows x64 需要系统提供 GameInput v0，并在已登录的桌面会话运行。后台 SSH 服务与交互桌面不属于同一会话。
 - Python 3.12 及以上（`packages/fly_stick/pyproject.toml:9`）。
 - 从源码安装需要 Rust 工具链与 `uv`：`just setup` 的两条命令分别依赖它们（`packages/fly_stick/justfile:6-8`）。
-- 当前用户对目标设备节点有读权限。设备在 `Device::open` 处打开（`packages/fly_stick/src/inner/joystick.rs`），该调用返回的 `std::io::Error` 由 PyO3 按 `ErrorKind` 映射，权限不足对应 `PermissionError` （PyO3 0.28.2 的 `src/err/impls.rs`，由 `packages/fly_stick/Cargo.toml:23-26` 引入）。
-- 只有 Linux 才值得装：其他平台上 `_core` 不会被编译出来。
+- Linux 当前用户对目标设备节点有读权限。设备在 `Device::open` 处打开（`packages/fly_stick/src/inner/linux.rs`），该调用返回的 `std::io::Error` 由 PyO3 按 `ErrorKind` 映射，权限不足对应 `PermissionError` （PyO3 0.28.2 的 `src/err/impls.rs`，由 `packages/fly_stick/Cargo.toml:23-26` 引入）。
+- Windows 从源码构建需 MSVC 与含 `GameInput.h` 的 Windows SDK；安装预编译 wheel 不需要编译工具（`packages/fly_stick/build.rs`）。
 
 ## 发行名与导入名
 
@@ -28,7 +28,7 @@ uv add fly-stick        # 写进项目依赖
 pip install fly-stick   # 不用 uv 时
 ```
 
-发布流程只构建 Linux wheel：工作流在 `ubuntu-latest` 上跑 `x86_64` 与 `aarch64` 两个目标，并启用 `manylinux: auto` （`packages/fly_stick/.github/workflows/release.yml:12-17`、`:31-37`）；打 `v*.*.*` 标签后把 wheel 与 sdist 传到 PyPI 的 `fly-stick` 项目（`packages/fly_stick/.github/workflows/release.yml:3-6`、`:73-93`）。
+安装本地 Windows 构建时，用 `python -m pip install <wheel文件路径>` 指定 `win_amd64.whl` 文件。
 
 安装后立即验证导出面：
 
@@ -38,7 +38,7 @@ python -c "import fly_stick; print(fly_stick.__all__)"
 
 `__all__` 一共 8 个名字（`packages/fly_stick/src/fly_stick/__init__.py:18-27`），仓库里的 Python 测试断言它与模块实际导出一致（`packages/fly_stick/tests/test_import.py:5-22`）。
 
-在非 Linux 上，`import fly_stick` 会失败在 `from fly_stick._core import ...` 这一行（`packages/fly_stick/src/fly_stick/__init__.py:7`），报 `ModuleNotFoundError: No module named 'fly_stick._core'`，因为该扩展只在 Linux 目标下定义（`packages/fly_stick/src/lib.rs`）。这是缺模块的导入错误，不是构建警告。
+Windows 下可运行 `python -c "import fly_stick as f; print([d.name for d in f.fetch_connected_joysticks()])"` 检查交互会话中的可见设备。
 
 ## 从源码安装
 
@@ -47,7 +47,7 @@ cd packages/fly_stick
 just setup
 ```
 
-`just setup` 依次执行 `uv sync --group dev` 与 `uv run maturin develop` （`packages/fly_stick/justfile:6-8`）：前者同步依赖并建立虚拟环境，后者把扩展编译进该环境。开发依赖组包含 `mypy>=2.0.0`、`pytest>=9.0.2`、`rich>=14.0.0`、`ruff>=0.11.0` （`packages/fly_stick/pyproject.toml:29-35`）；运行时依赖声明为 `rich>=15.0.0` 与 `toml>=0.10.2` （`packages/fly_stick/pyproject.toml:10-13`），构建后端是 `maturin>=1.0,<2.0` （`packages/fly_stick/pyproject.toml:23-27`）。wheel 用 `just build` 产出，即 `uv run maturin build --release` （`packages/fly_stick/justfile:30-31`）。
+`just setup` 依次执行 `uv sync --group dev` 与 `uv run maturin develop`。包本身没有 Python 运行时依赖（`packages/fly_stick/pyproject.toml`）。Windows PowerShell 可直接执行这两条命令。
 
 在源码树里核实：
 
@@ -59,9 +59,9 @@ print(len(fetch_connected_joysticks()))"
 
 ### 没有硬件时能验证到什么
 
-- `just test-rust` 跑 `cargo test --all-features` （`packages/fly_stick/justfile:21-22`）。Rust 测试不碰设备：例如用 `DeviceDescription::from_toml_rust` 配合临时文件解析TOML（`packages/fly_stick/src/inner/description.rs`、`:219-224`）。
-- `just test-python` 先 `uv run maturin develop` 再 `uv run pytest tests` （`packages/fly_stick/justfile:24-26`）；当前 Python 测试只检查导入与导出面（`packages/fly_stick/tests/test_import.py:17-22`）。
-- 直接调用 `fetch_connected_joysticks()` 也安全：没有可读设备时它返回空列表，不抛异常（`packages/fly_stick/src/utils.rs`）。
+- `just _test-rust` 运行 Rust 单元测试，包括合成事件、HID 报告与设备池生命周期。
+- `just _test-python` 重建扩展后验证 Python 接口、异步操作和设备配置。
+- `fetch_connected_joysticks()` 没有可读设备时返回空列表；Windows 初始化 GameInput 失败时抛出 `OSError`（`packages/fly_stick/src/utils.rs`）。
 
 ## 在模型示例里安装
 

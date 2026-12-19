@@ -1,6 +1,6 @@
 # 设备描述：DeviceItem 与 DeviceDescription
 
-设备描述把一台操纵杆的名称、可选 evdev 路径与输入布局写成 TOML 或 Python 对象。设备池每次 `reset()` 都重新枚举设备，并用描述匹配物理设备。
+设备描述把一台操纵杆的名称、可选设备路径与输入布局写成 TOML 或 Python 对象。设备池每次 `reset()` 都重新枚举设备，并用描述匹配物理设备。
 
 ## 输入项
 
@@ -14,6 +14,19 @@ unaliased = DeviceItem(1)
 ```
 
 轴、按键、方向帽各自要求 code 唯一；有效别名键也必须唯一。空白别名无效。校验在 Python 构造、TOML 加载和设备池构造时执行。
+
+## Windows 静止首帧
+
+`code` 是运行时编号，`alias` 是应用看到的名字，`hid_usage` 只供设备池在打开时读取初值。例如，下面的油门是 GameInput 第四根轴，HID 描述符中对应通用桌面页的 Slider：
+
+```toml
+[[axes]]
+code = 3
+alias = "ABS_THROTTLE"
+hid_usage = [0x01, 0x36]
+```
+
+同一用途出现多次时，用 `hid_report_id` 或 `hid_collection` 区分。帽开关的 X、Y 分量使用同一用途，编号分别为 `2n` 和 `2n + 1`，n 从零开始。只需要事件时可省略 HID 字段。Linux 沿用 evdev 编号。
 
 ## DeviceDescription
 

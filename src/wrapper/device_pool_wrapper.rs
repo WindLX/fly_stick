@@ -13,6 +13,7 @@ use pyo3::types::PyDict;
 use pyo3_async_runtimes::tokio::future_into_py;
 
 #[pyclass]
+/// Async Python facade. The Python future may outlive its Rust reservation.
 pub struct PyDevicePool {
     inner: Arc<DevicePool>,
     pending_fetch: Mutex<Option<(u64, Py<PyAny>)>>,
@@ -35,6 +36,7 @@ impl PyDevicePool {
         })
     }
 
+    /// Open the configured devices and start monitoring them.
     pub fn reset<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let inner = Arc::clone(&self.inner);
         future_into_py(py, async move {
@@ -42,6 +44,7 @@ impl PyDevicePool {
         })
     }
 
+    /// Read the current snapshot without consuming the asynchronous reader’s pulses.
     pub fn fetch_nowait<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let states = self
             .inner
@@ -55,6 +58,7 @@ impl PyDevicePool {
     }
 
     #[pyo3(signature = (timeout_seconds = None))]
+    /// Return a future for the next unread change; a second pending fetch is rejected.
     pub fn fetch<'py>(
         &self,
         py: Python<'py>,
@@ -99,6 +103,7 @@ impl PyDevicePool {
         Ok(future)
     }
 
+    /// Return a future that completes after all device handles are released.
     pub fn stop<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let inner = Arc::clone(&self.inner);
         future_into_py(py, async move {

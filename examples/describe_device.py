@@ -161,6 +161,20 @@ def demo_from_toml(profile: Path) -> None:
     print(f"  device_name={desc.device_name!r}")
     print(f"  author={desc.author!r} created={desc.created!r}")
     print(f"  axes={len(desc.axes)} buttons={len(desc.buttons)} hats={len(desc.hats)}")
+    # 运行时编号和静止首帧的 HID 用途可能顺序不同，按配置逐项展示。
+    for kind, items in (
+        ("axis", desc.axes),
+        ("button", desc.buttons),
+        ("hat", desc.hats),
+    ):
+        for item in items:
+            if item.hid_usage is not None:
+                page, usage = item.hid_usage
+                print(
+                    f"  {kind} {item.code} {item.alias or str(item.code)}:"
+                    f" HID {page:#06x}:{usage:#06x}"
+                    f" report={item.hid_report_id} collection={item.hid_collection}"
+                )
 
 
 def demo_from_toml_errors(temp_dir: Path) -> None:

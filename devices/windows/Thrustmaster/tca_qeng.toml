@@ -1,0 +1,18 @@
+# Match the name printed by fetch_connected_joysticks() for this connection.
+device_name = "Thrustmaster TCA Q-Eng 1&2"
+
+axes = [
+    { code = 0, alias = "left_throttle" },
+    { code = 1, alias = "right_throttle" },
+]
+
+buttons = [
+    { code = 0, alias = "left_red" },
+    { code = 1, alias = "right_red" },
+    { code = 2, alias = "left_engine" },
+    { code = 3, alias = "right_engine" },
+    { code = 4, alias = "left_black" },
+    { code = 5, alias = "right_black" },
+    { code = 6, alias = "crank" },
+    { code = 7, alias = "ign_start" },
+]

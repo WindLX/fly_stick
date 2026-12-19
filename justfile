@@ -14,13 +14,14 @@ setup:
     uv sync --group dev
     uv run --no-sync maturin develop
 
-# 就地格式化 Rust 与 Python 源码：cargo fmt 与 ruff format。
+# Rust、Windows SDK 绑定与 Python 统一格式化。
 # 处理 src/fly_stick、tests、examples 与 scripts。
 #
-# 就地格式化 Rust 与 Python 源码
+# 就地格式化 Rust、C++ 与 Python 源码
 
 fmt:
     cargo fmt --all
+    clang-format -i src/inner/gameinput.cpp
     uv run --no-sync ruff format src/fly_stick tests examples scripts
 
 # 列出四个版本源的当前值并标记不匹配项，同时列出 CI 里固定的工具版本。
@@ -47,6 +48,7 @@ set-version VERSION *ARGS:
 
 check: _check-version
     cargo fmt --all -- --check
+    clang-format --dry-run --Werror src/inner/gameinput.cpp
     cargo clippy --all-targets --all-features -- -D warnings
     uv run --no-sync ruff check src/fly_stick tests examples scripts
     uv run --no-sync ruff format src/fly_stick tests examples scripts --check

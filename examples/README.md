@@ -20,8 +20,9 @@
 
 ## 准备
 
-- 运行平台为 Linux，设备节点是 `/dev/input/event*`。
-- 当前用户要能读设备：把用户加入 `input` 组，或按 udev 规则授予读权限；安装与授权步骤
+- Windows x64 在登录桌面后运行 `python examples/device_pool_block.py --profile devices/windows/Thrustmaster/t16000m.toml --iterations 1`，无需推动 T.16000M 即可查看初始快照。
+- Linux 的设备节点是 `/dev/input/event*`。
+- Linux 当前用户要能读设备：把用户加入 `input` 组，或按 udev 规则授予读权限；安装与授权步骤
   见 `/guide/components/fly_stick/01-install`，排查步骤见
   `/guide/components/fly_stick/07-troubleshooting`。
 - 设备描述文件在仓库的 `packages/fly_stick/devices/` 下；示例默认使用

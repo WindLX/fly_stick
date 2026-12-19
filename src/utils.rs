@@ -36,10 +36,7 @@ impl JoystickInfo {
 /// * `buttons` - A mapping of button identifiers to their press state (0 = released, 1 = pressed)
 /// * `hats` - A mapping of hat identifiers to their directional state (-1, 0, or 1)
 ///
-/// # Python Integration
-///
-/// This struct is exposed to Python through PyO3, allowing direct access to all fields
-/// for reading and writing input state data.
+/// Python receives copies of these maps; edits do not affect the reader.
 pub struct JoystickState {
     #[pyo3(get)]
     pub axes: HashMap<u16, f32>,
@@ -72,24 +69,7 @@ impl JoystickState {
         )
     }
 
-    /// Converts the JoystickState to a Python dictionary.
-    /// This method creates a PyDict containing
-    /// three keys: "axes", "buttons", and "hats".
-    /// Each key maps to a dictionary of the respective input data.
-    ///
-    /// # Returns
-    /// A PyObject representing the dictionary containing axes, buttons, and hats.
-    /// # Errors
-    /// Returns a PyErr if there is an error during dictionary creation.
-    /// # Example
-    /// ```python
-    /// joystick_state = JoystickState()
-    /// joystick_state.axes = {0: 1.0, 1: -1.0}
-    /// joystick_state.buttons = {0: 1, 1: 0}
-    /// joystick_state.hats = {0: 1}
-    /// joystick_dict = joystick_state.to_dict()
-    /// print(joystick_dict)  # {'axes': {0: 1.0, 1: -1.0}, 'buttons': {0: 1, 1: 0}, 'hats': {0: 1}}
-    /// ```
+    /// Copy the three numeric-code maps into a Python dictionary.
     pub fn to_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let dict = PyDict::new(py);
 
@@ -117,33 +97,7 @@ impl JoystickState {
         Ok(dict)
     }
 
-    /// Converts the JoystickState to a dictionary with aliases based on the provided DeviceDescription.
-    /// This method creates a PyDict containing
-    /// three keys: "axes", "buttons", and "hats".
-    /// Each key maps to a dictionary where the keys are aliases from the DeviceDescription
-    /// and the values are the corresponding input data from the JoystickState.
-    /// If there is no alias for a given input, the code is used as the key.
-    /// # Arguments
-    /// * `py` - The Python interpreter instance.
-    /// * `desc` - A reference to a DeviceDescription containing the aliases for axes,
-    ///   buttons, and hats.
-    ///
-    /// # Returns
-    /// A PyObject representing the dictionary containing axes, buttons, and hats with aliases.
-    ///
-    /// # Errors
-    /// Returns a PyErr if there is an error during dictionary creation.
-    ///
-    /// # Example
-    /// ```python
-    /// joystick_state = JoystickState()
-    /// joystick_state.axes = {0: 1.0, 1: -1.0}
-    /// joystick_state.buttons = {0: 1, 1: 0}
-    /// joystick_state.hats = {0: 1}
-    /// desc = DeviceDescription(...)  # Assume this is defined with appropriate aliases
-    /// joystick_alias_dict = joystick_state.to_alias_dict(py, desc)
-    /// print(joystick_alias_dict)  # {'axes': {'alias1': 1.0, 'alias2': -1.0}, 'buttons': {'alias1': 1, 'alias2': 0}, 'hats': {'alias1': 1}}
-    /// ```
+    /// Project only declared, present codes. Missing aliases use decimal code strings.
     pub fn to_alias_dict<'py>(
         &self,
         py: Python<'py>,
@@ -151,22 +105,19 @@ impl JoystickState {
     ) -> PyResult<Bound<'py, PyDict>> {
         let result_dict = PyDict::new(py);
 
-        // Process axes
         let axes_dict = self.get_alias_axes(py, desc)?;
         result_dict.set_item("axes", axes_dict)?;
 
-        // Process buttons
         let buttons_dict = self.get_alias_buttons(py, desc)?;
         result_dict.set_item("buttons", buttons_dict)?;
 
-        // Process hats
         let hats_dict = self.get_alias_hats(py, desc)?;
         result_dict.set_item("hats", hats_dict)?;
 
         Ok(result_dict)
     }
 
-    /// Returns a reference to the axes HashMap keyed by aliases.
+    /// Copy present \1 into a dictionary keyed by alias or decimal code.
     pub fn get_alias_axes<'py>(
         &self,
         py: Python<'py>,
@@ -180,7 +131,7 @@ impl JoystickState {
         Ok(axes_dict)
     }
 
-    /// Returns a reference to the buttons HashMap keyed by aliases.
+    /// Copy present \1 into a dictionary keyed by alias or decimal code.
     pub fn get_alias_buttons<'py>(
         &self,
         py: Python<'py>,
@@ -194,7 +145,7 @@ impl JoystickState {
         Ok(buttons_dict)
     }
 
-    /// Returns a reference to the hats HashMap keyed by aliases.
+    /// Copy present \1 into a dictionary keyed by alias or decimal code.
     pub fn get_alias_hats<'py>(
         &self,
         py: Python<'py>,
@@ -212,20 +163,14 @@ impl JoystickState {
 impl JoystickState {
     // Helper function to find value by alias
     fn find_by_alias<T: Clone>(items: &[DeviceItem], data: &HashMap<u16, T>) -> HashMap<String, T> {
-        let mut alias_map = HashMap::new();
-        for item in items {
-            if let Some(alias) = &item.alias {
-                if let Some(value) = data.get(&item.code) {
-                    alias_map.insert(alias.clone(), value.clone());
-                }
-            } else {
-                // If no alias is provided, use the code as the key
-                if let Some(value) = data.get(&item.code) {
-                    alias_map.insert(item.code.to_string(), value.clone());
-                }
-            }
-        }
-        alias_map
+        items
+            .iter()
+            .filter_map(|item| {
+                let value = data.get(&item.code)?;
+                let key = item.alias.clone().unwrap_or_else(|| item.code.to_string());
+                Some((key, value.clone()))
+            })
+            .collect()
     }
 }
 
@@ -236,15 +181,17 @@ impl PartialEq for JoystickState {
     }
 }
 
-/// Fetches information about connected input devices.
-///
-/// Returns a vector of JoystickInfo structs containing the device path and name.
-/// Joystick names default to "Unknown" if they cannot be retrieved.
-///
-/// # Returns
-/// A `Vec<JoystickInfo>` containing information about all connected devices.
+/// Enumerate device names and opaque paths suitable for opening a reader.
 #[pyfunction]
-pub fn fetch_connected_joysticks() -> Vec<JoystickInfo> {
+pub fn fetch_connected_joysticks() -> PyResult<Vec<JoystickInfo>> {
+    Ok(enumerate_devices()?)
+}
+
+#[cfg(windows)]
+pub(crate) use crate::inner::windows::enumerate_devices;
+
+#[cfg(target_os = "linux")]
+pub(crate) fn enumerate_devices() -> std::io::Result<Vec<JoystickInfo>> {
     let devices = evdev::enumerate().collect::<Vec<_>>();
     let mut device_list = Vec::new();
 
@@ -256,7 +203,7 @@ pub fn fetch_connected_joysticks() -> Vec<JoystickInfo> {
         device_list.push(device_info);
     }
 
-    device_list
+    Ok(device_list)
 }
 
 /// Controls how the device pool presents button states.

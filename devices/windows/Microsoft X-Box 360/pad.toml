@@ -1,0 +1,30 @@
+# Match the name printed by fetch_connected_joysticks() for this connection.
+# GameInput gamepad: LX, LY, LT, RX, RY, RT. System buttons are not gamepad buttons.
+device_name = "Microsoft Xbox 360 Controller"
+
+axes = [
+    { code = 0, alias = "ABS_X" },
+    { code = 1, alias = "ABS_Y" },
+    { code = 2, alias = "ABS_Z" },
+    { code = 3, alias = "ABS_RX" },
+    { code = 4, alias = "ABS_RY" },
+    { code = 5, alias = "ABS_RZ" },
+]
+
+buttons = [
+    { code = 0, alias = "BTN_A" },
+    { code = 1, alias = "BTN_B" },
+    { code = 2, alias = "BTN_X" },
+    { code = 3, alias = "BTN_Y" },
+    { code = 4, alias = "BTN_LB" },
+    { code = 5, alias = "BTN_RB" },
+    { code = 6, alias = "BTN_START" },
+    { code = 7, alias = "BTN_MENU" },
+    { code = 8, alias = "BTN_Z" },
+    { code = 9, alias = "BTN_RZ" },
+]
+
+hats = [
+    { code = 0, alias = "ABS_HAT0X" },
+    { code = 1, alias = "ABS_HAT0Y" },
+]

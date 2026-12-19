@@ -8,9 +8,13 @@
 
 同名设备有多个但描述未设 `device_path`，或配置重复。为每份描述指定正确路径；检查同一池内是否有多个逻辑名指向同一路径，以及分类内的重复 code/alias key。
 
+Windows 还需核对 GameInput 编号。遇到 `usage not found` 时检查用途页与用途 ID；遇到 `ambiguous usage` 时补充报告或链接集合编号。
+
 ## `reset()` 抛 `OSError`
 
 打开某个节点失败时，池不会部分启动；此前打开的设备会全部关闭。检查 `/dev/input/event*` 权限、设备是否仍连接和路径是否有效，修正后重新调用 `reset()`。
+
+Windows 请在已登录的桌面会话运行，而非 SSH 服务会话。如果 GameInput 可枚举但 HID 报告读取失败，检查设备是否支持读取指定报告。只需要事件时可以移除相应的 HID 字段，首次变化前不要使用该项的默认值控制模型。
 
 ## `fetch()` 抛 `TimeoutError`
 

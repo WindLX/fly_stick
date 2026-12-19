@@ -1,6 +1,8 @@
+//! Pool lifecycle, snapshot publication and independent reader progress.
+
 use crate::inner::description::DeviceDescription;
 use crate::inner::joystick::{Joystick, JoystickEvents};
-use crate::utils::{fetch_connected_joysticks, DeviceButtonMode, JoystickInfo, JoystickState};
+use crate::utils::{enumerate_devices, DeviceButtonMode, JoystickInfo, JoystickState};
 
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -22,6 +24,7 @@ pub enum PoolError {
 }
 
 #[derive(Clone, Debug)]
+/// Retain the failing path and OS error so every reader sees the same failure.
 pub struct IoFailure {
     errno: Option<i32>,
     message: String,
@@ -71,6 +74,7 @@ impl From<io::Error> for PoolError {
 }
 
 #[derive(Default)]
+/// Physical state and cumulative press counts shared by both read paths.
 struct SharedState {
     running: bool,
     failure: Option<IoFailure>,
@@ -80,6 +84,7 @@ struct SharedState {
 }
 
 #[derive(Default)]
+/// Per-reader cursor: polling must not consume pulses owed to a waiting fetch.
 struct ReaderProgress {
     version: u64,
     presses: HashMap<(String, u16), u64>,
@@ -90,6 +95,7 @@ struct MonitorTask {
     task: JoinHandle<()>,
 }
 
+/// One monitor owns all open devices for the duration of a successful reset.
 pub struct DevicePool {
     descriptions: HashMap<String, DeviceDescription>,
     devices: RwLock<HashMap<String, (DeviceDescription, JoystickInfo)>>,
@@ -145,6 +151,7 @@ impl DevicePool {
         *self.mode.read().unwrap()
     }
 
+    /// Switching modes must not replay old presses as new Trigger pulses.
     pub fn set_button_mode(&self, mode: DeviceButtonMode) {
         let mut shared = self.shared.lock().unwrap();
         let mut current_mode = self.mode.write().unwrap();
@@ -164,6 +171,7 @@ impl DevicePool {
         self.devices.read().unwrap().clone()
     }
 
+    /// Stop the previous monitor and open every source before publishing the new set.
     pub async fn reset(
         &self,
     ) -> Result<HashMap<String, (DeviceDescription, JoystickInfo)>, PoolError> {
@@ -171,31 +179,38 @@ impl DevicePool {
         self.stop_monitor_locked(&mut monitor).await?;
         self.clear_after_reset();
 
-        let connected = fetch_connected_joysticks();
-        let selected = match select_devices(&self.descriptions, &connected) {
-            Ok(selected) => selected,
-            Err(error) => return Err(error),
+        let connected = if self.descriptions.is_empty() {
+            Vec::new()
+        } else {
+            enumerate_devices().map_err(|e| PoolError::Io(IoFailure::new(e, None, None)))?
         };
+        let selected = select_devices(&self.descriptions, &connected)?;
+        let (devices, mut sources) = open_selected_devices(selected, Joystick::new)?;
 
-        let (devices, sources) = match open_selected_devices(selected, Joystick::new) {
-            Ok(opened) => opened,
-            Err(error) => {
-                self.clear_after_reset();
-                return Err(error);
-            }
-        };
-
+        // The previous pool is already cleared. Until publication, any error drops
+        // all sources here, including those whose initial reports succeeded.
+        let mut states = HashMap::with_capacity(sources.len());
+        for (name, path, source) in &mut sources {
+            let mut state = devices[name].0.build_state();
+            source
+                .initialize(&devices[name].0, &mut state)
+                .map_err(|error| {
+                    if error.kind() == io::ErrorKind::InvalidInput {
+                        PoolError::Configuration(format!("{name}: {error}"))
+                    } else {
+                        PoolError::Io(IoFailure::new(
+                            error,
+                            Some(format!("initializing {name}")),
+                            Some(path.clone()),
+                        ))
+                    }
+                })?;
+            states.insert(name.clone(), state);
+        }
         *self.devices.write().unwrap() = devices.clone();
         {
             let mut shared = self.shared.lock().unwrap();
-            shared.states = self
-                .descriptions
-                .iter()
-                .filter(|(logical_name, _)| devices.contains_key(*logical_name))
-                .map(|(logical_name, description)| {
-                    (logical_name.clone(), description.build_state())
-                })
-                .collect();
+            shared.states = states;
             shared.press_counts.clear();
             shared.failure = None;
             shared.version += 1;
@@ -219,6 +234,7 @@ impl DevicePool {
         Ok(devices)
     }
 
+    /// Return the latest full snapshot and advance only the polling cursor.
     pub fn fetch_nowait(&self) -> Result<HashMap<String, JoystickState>, PoolError> {
         let shared = self.shared.lock().unwrap();
         ensure_running(&shared)?;
@@ -228,6 +244,7 @@ impl DevicePool {
         Ok(states)
     }
 
+    /// Wait for unseen changes, with at most one outstanding waiter per pool.
     pub async fn fetch(
         &self,
         timeout_duration: Option<Duration>,
@@ -236,6 +253,7 @@ impl DevicePool {
         self.fetch_reserved(timeout_duration, guard).await
     }
 
+    /// Reserve before scheduling the future so two Python calls cannot race.
     pub fn reserve_fetch(&self) -> Result<FetchGuard, PoolError> {
         let _gate = self.fetch_gate.lock().unwrap();
         let token = loop {
@@ -260,6 +278,7 @@ impl DevicePool {
         ))
     }
 
+    /// Ignore stale tokens: cancellation can finish after the next reservation.
     pub fn release_fetch(&self, token: u64) {
         let _gate = self.fetch_gate.lock().unwrap();
         let _ = self
@@ -267,6 +286,7 @@ impl DevicePool {
             .compare_exchange(token, 0, Ordering::AcqRel, Ordering::Acquire);
     }
 
+    /// Recheck ownership before advancing the waiting reader’s cursor.
     pub async fn fetch_reserved(
         &self,
         timeout_duration: Option<Duration>,
@@ -303,6 +323,7 @@ impl DevicePool {
         }
     }
 
+    /// Wake pending readers and join the monitor before returning device ownership.
     pub async fn stop(&self) -> Result<(), PoolError> {
         let mut monitor = self.lifecycle.lock().await;
         self.stop_monitor_locked(&mut monitor).await
@@ -353,6 +374,7 @@ impl DevicePool {
     }
 }
 
+/// Release only this reservation when a fetch completes or is cancelled.
 pub struct FetchGuard(Arc<AtomicU64>, Arc<Mutex<()>>, u64);
 
 impl FetchGuard {
@@ -387,6 +409,7 @@ fn sync_progress(shared: &SharedState, progress: &mut ReaderProgress) {
     progress.presses.clone_from(&shared.press_counts);
 }
 
+/// Project press counts into Trigger pulses without mutating physical state.
 fn snapshot_for_reader(
     shared: &SharedState,
     progress: &mut ReaderProgress,
@@ -481,6 +504,7 @@ fn select_devices(
     Ok(selected)
 }
 
+/// Keep handles local until all sources have opened and seeded their snapshots.
 fn open_selected_devices<S, F>(selected: DeviceMap, mut open: F) -> Result<OpenedDevices, PoolError>
 where
     S: EventSource + 'static,
@@ -504,15 +528,31 @@ where
 }
 
 trait EventSource: Send {
+    fn initialize(
+        &mut self,
+        _desc: &DeviceDescription,
+        _state: &mut JoystickState,
+    ) -> io::Result<()> {
+        Ok(())
+    }
     fn read_events(&mut self) -> io::Result<JoystickEvents>;
 }
 
 impl EventSource for Joystick {
+    #[cfg(windows)]
+    fn initialize(
+        &mut self,
+        desc: &DeviceDescription,
+        state: &mut JoystickState,
+    ) -> io::Result<()> {
+        self.seed(desc, state)
+    }
     fn read_events(&mut self) -> io::Result<JoystickEvents> {
         self.get_events()
     }
 }
 
+/// A read error invalidates the entire pool; explicit reset acquires fresh handles.
 async fn monitor_devices(
     mut sources: EventSources,
     shared: Arc<Mutex<SharedState>>,
@@ -572,6 +612,7 @@ async fn monitor_devices(
     drop(sources);
 }
 
+/// Debounce press edges only. Releases and hat centering take effect immediately.
 fn apply_events(
     shared: &mut SharedState,
     logical_name: &str,

@@ -1,0 +1,39 @@
+name: Windows wheel
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-wheel:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          version: latest
+      - name: Install build tools in a separate environment
+        run: uv sync --locked --group dev --no-install-project --python 3.12
+      - name: Check native bindings
+        run: uv run --no-sync cargo clippy --locked --lib -- -D warnings
+      - name: Build Windows x64 wheel
+        run: uv run --no-sync maturin build --locked --release --out dist
+      - name: Install the wheel without fetching any runtime
+        run: |
+          uv venv --seed --python 3.12 .smoke
+          $wheel = (Get-Item dist/*-win_amd64.whl).FullName
+          .smoke/Scripts/python -m pip install --no-index $wheel
+          .smoke/Scripts/python -I -c "import fly_stick; print(fly_stick.__all__)"
+      # Hosted runners have no interactive desktop. Do not initialize GameInput.
+      - name: Check installed API and TOML profiles without hardware
+        run: |
+          uv pip install --no-index (Get-Item dist/*-win_amd64.whl).FullName
+          uv run --no-sync pytest tests/test_import.py tests/test_profiles.py tests/test_api.py -k "not test_pool_read_errors_and_timeout_types"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-windows-x86_64
+          path: dist/*-win_amd64.whl
+          if-no-files-found: error
+          retention-days: 7

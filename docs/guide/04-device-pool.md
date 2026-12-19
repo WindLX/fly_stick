@@ -6,17 +6,19 @@
 
 ```python
 import asyncio
+import sys
 
 from fly_stick import DeviceDescription, PyDevicePool
 
 
 async def main() -> None:
-    description = DeviceDescription.from_toml("devices/Thrustmaster/t16000m.toml")
+    root = "devices/windows" if sys.platform == "win32" else "devices"
+    description = DeviceDescription.from_toml(f"{root}/Thrustmaster/t16000m.toml")
     pool = PyDevicePool({"stick": description}, debounce_seconds=0.02)
     try:
         devices = await pool.reset()
         print(devices["stick"][1].path)
-        states = await pool.fetch(timeout_seconds=1.0)
+        states = pool.fetch_nowait()
         print(states["stick"].get_alias_axes(description))
     finally:
         await pool.stop()
@@ -27,7 +29,7 @@ asyncio.run(main())
 
 构造只保存配置。每次 `reset()` 都重新枚举设备，按名称精确匹配；描述有 `device_path` 时还要求路径相同。名称不匹配时抛 `LookupError`，名称匹配多台设备时抛 `ValueError`，重复路径或无效配置也抛 `ValueError`。`reset()` 会先打开全部匹配设备，全部成功后才启动监视；任一打开失败会抛 `OSError`、释放已打开句柄并让整个池保持停止。
 
-成功时 `reset()` 返回逻辑设备名到 `(DeviceDescription, JoystickInfo)` 的映射；空配置成功返回 `{}`。
+成功时 `reset()` 返回逻辑设备名到 `(DeviceDescription, JoystickInfo)` 的映射；空配置成功返回 `{}`。Windows 对声明了 `hid_usage` 的输入在初始化时读取报告，用 `fetch_nowait()` 查看静止首帧。未映射的输入从零开始，默认值不代表真实位置。`fetch()` 等待后续变化。
 
 调用 `reset()` 前，`fetch()` 与 `fetch_nowait()` 都抛 `RuntimeError`。设备热插拔后再次调用 `reset()` 会重新枚举并匹配；运行中不会自动重连。
 

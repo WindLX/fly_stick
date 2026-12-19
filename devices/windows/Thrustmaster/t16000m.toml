@@ -1,0 +1,114 @@
+device_name = "Thrustmaster T.16000M"
+author = "WindLX"
+created = "2025-06-16"
+description = "Thrustmaster T.16000M (Windows GameInput v0)"
+
+# Axes
+[[axes]]
+code = 0
+hid_usage = [0x01, 0x30]
+alias = "ABS_X"
+
+[[axes]]
+code = 1
+hid_usage = [0x01, 0x31]
+alias = "ABS_Y"
+
+[[axes]]
+code = 2
+hid_usage = [0x01, 0x35]
+alias = "ABS_RZ"
+
+[[axes]]
+code = 3
+hid_usage = [0x01, 0x36]
+alias = "ABS_THROTTLE"
+
+# Buttons
+[[buttons]]
+code = 0
+hid_usage = [0x09, 0x01]
+alias = "BTN_TRIGGER"
+
+[[buttons]]
+code = 1
+hid_usage = [0x09, 0x02]
+alias = "BTN_THUMB"
+
+[[buttons]]
+code = 2
+hid_usage = [0x09, 0x03]
+alias = "BTN_THUMB2"
+
+[[buttons]]
+code = 3
+hid_usage = [0x09, 0x04]
+alias = "BTN_TOP"
+
+[[buttons]]
+code = 4
+hid_usage = [0x09, 0x05]
+alias = "BTN_TOP2"
+
+[[buttons]]
+code = 5
+hid_usage = [0x09, 0x06]
+alias = "BTN_PINKIE"
+
+[[buttons]]
+code = 6
+hid_usage = [0x09, 0x07]
+alias = "BTN_BASE"
+
+[[buttons]]
+code = 7
+hid_usage = [0x09, 0x08]
+alias = "BTN_BASE2"
+
+[[buttons]]
+code = 8
+hid_usage = [0x09, 0x09]
+alias = "BTN_BASE3"
+
+[[buttons]]
+code = 9
+hid_usage = [0x09, 0x0a]
+alias = "BTN_BASE4"
+
+[[buttons]]
+code = 10
+hid_usage = [0x09, 0x0b]
+alias = "BTN_BASE5"
+
+[[buttons]]
+code = 11
+hid_usage = [0x09, 0x0c]
+alias = "BTN_BASE6"
+
+[[buttons]]
+code = 12
+hid_usage = [0x09, 0x0d]
+
+[[buttons]]
+code = 13
+hid_usage = [0x09, 0x0e]
+
+[[buttons]]
+code = 14
+hid_usage = [0x09, 0x0f]
+
+[[buttons]]
+code = 15
+hid_usage = [0x09, 0x10]
+alias = "BTN_DEAD"
+
+# Hats
+[[hats]]
+code = 0
+hid_usage = [0x01, 0x39]
+alias = "ABS_HAT0X"
+
+[[hats]]
+code = 1
+hid_usage = [0x01, 0x39]
+alias = "ABS_HAT0Y"

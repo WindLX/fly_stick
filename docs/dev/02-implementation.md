@@ -4,11 +4,21 @@
 
 ## 读取模型
 
-`Joystick::get_events()` 以非阻塞方式读取 evdev 队列。轴和帽的 `JoystickState` 只包含当前读取批次命中的 code；按键差分保留当前读取批次的最终状态，另附有序按下/释放序列，使同批内的快速按下与释放仍能生成 Trigger 脉冲。evdev 按键重复值 `2` 被忽略，不会被映射为释放。
+Linux 上 `Joystick::get_events()` 以非阻塞方式读取 evdev 队列。轴和帽的 `JoystickState` 只包含当前读取批次命中的 code；按键差分保留当前读取批次的最终状态，另附有序按下/释放序列，使同批内的快速按下与释放仍能生成 Trigger 脉冲。evdev 按键重复值 `2` 被忽略，不会被映射为释放。
 
-设备池按 `DeviceDescription::build_state()` 建立完整零快照。监视任务把事件合并到快照：轴和帽保存最新值，按钮保存真实按住状态并计数按下边沿。快照版本在每次已接受的状态变化时递增，所以短按后立即释放也能唤醒 `fetch()`，即使最终快照与之前相同。
+设备池按 `DeviceDescription::build_state()` 建立零快照，在监视任务启动前调用事件源的 `initialize()` 写入初始值。监视任务把事件合并到快照：轴和帽保存最新值，按钮保存真实按住状态并计数按下边沿。快照版本在每次已接受的状态变化时递增，所以短按后立即释放也能唤醒 `fetch()`，即使最终快照与之前相同。
 
 Hold 直接返回物理按钮状态。Trigger 对每个读取入口保留独立的按下计数游标；观察时把新计数折叠成一个 `1`，多次未观察的按下合并成一个脉冲。方向帽始终使用快照状态，不参与 Trigger 计数。
+
+## Windows 首帧和事件顺序
+
+`packages/fly_stick/src/inner/gameinput.cpp` 通过 Windows SDK 调用 GameInput v0。`stick_open` 先保存当前读取游标，`stick_next` 按设备调用 `GetNextReading`。每次只把新的历史报告交给 `controller.rs` 的 `Frame::append`，按顺序累计按键边沿。轴、按钮和帽按类别从 0 编号，第 n 个帽拆为 2n 和 2n+1 两个分量。
+
+静止时 GameInput 可能先返回全零读数。若配置了 `hid_usage`，`stick_hid` 通过 `FindDeviceFromPlatformString` 比对设备 ID，`hid/native.rs` 从匹配的 HID 集合读取能力表，按报告 ID 各调用一次 [HidD_GetInputReport](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/hidsdi/nf-hidsdi-hidd_getinputreport)。`HidP_GetData` 按数据索引返回标量和按下的按钮。句柄只在初始化期间持有。
+
+`hid.rs` 按用途页和用途 ID 查找字段，不按枚举次序匹配。按位宽恢复带符号值后，用逻辑上下限计算 `u = (value - min) / (max - min)`，再以 `2u - 1` 映射到公共轴范围。四向或八向帽按顺时针编码，支持空值的帽以范围外值表示回中。初值同时写入差分基线与池快照，不制造 Trigger。未配置 HID 时只使用 GameInput 事件。
+
+标准 Gamepad 使用独立左右扳机，轴顺序为 LX、LY、LT、RX、RY、RT，Y 向下为正；按键依次为 A、B、X、Y、LB、RB、View、Menu、左杆按下、右杆按下。十字键映射为帽 0。通用控制器保留 GameInput 的原始索引。
 
 ## 去抖
 

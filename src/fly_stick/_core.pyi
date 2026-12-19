@@ -10,8 +10,8 @@ class JoystickInfo:
     """单个操纵杆设备的基本信息。
 
     Attributes:
-        path: 设备节点路径，如 `/dev/input/event0`。
-        name: 设备名称；读取失败时为 `"Unknown"`。
+        path: 枚举返回的 Linux 节点路径或 Windows GameInput 标识。
+        name: 设备名称，用于与设备描述精确匹配。
     """
 
     path: str
@@ -21,7 +21,7 @@ class JoystickInfo:
         """构造设备信息。
 
         Args:
-            path: 设备节点路径。
+            path: 枚举返回的 Linux 节点路径或 Windows GameInput 标识。
             name: 设备名称。
         """
         ...
@@ -110,8 +110,8 @@ class JoystickState:
 def fetch_connected_joysticks() -> list[JoystickInfo]:
     """枚举当前连接的输入设备。
 
-    通过 evdev 枚举系统输入设备并保留设备路径与名称；名称读取失败时回退
-    为 `"Unknown"`。
+    Linux 枚举 evdev 设备；Windows 枚举 GameInput 控制器。
+    将返回的 path 原样传给 PyJoystick，或用于区分同名设备。
 
     Returns:
         list[JoystickInfo]: 已连接设备的信息列表。
@@ -189,17 +189,34 @@ class DeviceItem:
     Attributes:
         code: 硬件输入 code。
         alias: 便于阅读的别名；为 `None` 时仅以 code 标识。
+        hid_usage: Windows 初值的 HID 用途页和用途 ID。
+        hid_report_id: 区分同一用途的不同报告。
+        hid_collection: 区分同一用途的不同链接集合。
     """
 
     code: int
     alias: str | None
+    hid_usage: tuple[int, int] | None
+    hid_report_id: int | None
+    hid_collection: int | None
 
-    def __init__(self, code: int, alias: str | None = None) -> None:
+    def __init__(
+        self,
+        code: int,
+        alias: str | None = None,
+        *,
+        hid_usage: tuple[int, int] | None = None,
+        hid_report_id: int | None = None,
+        hid_collection: int | None = None,
+    ) -> None:
         """按 code 与可选别名构造输入项。
 
         Args:
             code: 硬件输入 code。
             alias: 可选别名。
+            hid_usage: 可选的 `(usage_page, usage_id)`，用于 Windows 设备池初始化。
+            hid_report_id: 仅在指定 hid_usage 时可用的报告编号。
+            hid_collection: 仅在指定 hid_usage 时可用的链接集合编号。
         """
         ...
 
@@ -212,7 +229,7 @@ class DeviceDescription:
 
     Attributes:
         device_name: 设备名称；未提供时默认为 `"Unknown Device"`。
-        device_path: 可选的 evdev 设备路径；同名设备不唯一时用它消歧。
+        device_path: 可选的设备路径；同名设备不唯一时用它消歧。
         author: 设备描述的作者。
         created: 设备描述的创建日期或时间戳。
         description: 设备详细说明。
@@ -292,17 +309,17 @@ class DeviceDescription:
 class PyJoystick:
     """单个操纵杆设备的高层封装。
 
-    打开指定 evdev 设备并记录其轴、按键与帽开关能力，提供非阻塞的事件差分读取；
+    打开指定设备并记录其轴、按键与帽开关能力，提供非阻塞的事件差分读取；
     设备生命周期由该对象持有。
 
     Args:
-        device_path: 设备节点路径，如 `/dev/input/event0`。
+        device_path: 枚举返回的 Linux 节点路径或 Windows GameInput 标识。
 
     Examples:
         ```python
-        from fly_stick import PyJoystick
+        from fly_stick import PyJoystick, fetch_connected_joysticks
 
-        joystick = PyJoystick("/dev/input/js0")
+        joystick = PyJoystick(fetch_connected_joysticks()[0].path)
         state = joystick.get_state()
         print(state.axes, state.buttons, state.hats)
         ```
@@ -312,7 +329,7 @@ class PyJoystick:
         """打开设备节点并缓存其轴、按键与帽开关能力。
 
         Args:
-            device_path: 设备节点路径，如 `/dev/input/event0`。
+            device_path: 枚举返回的 Linux 节点路径或 Windows GameInput 标识。
         """
         ...
     def get_state(self) -> JoystickState:

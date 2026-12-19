@@ -17,9 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
+      - name: Check Rust toolchain
+        run: rustc --version
       - uses: astral-sh/setup-uv@v10.2.0
         with:
           version: latest
@@ -34,3 +33,6 @@ jobs:
         run: just check
       - name: Test without joystick hardware
         run: just test
+
+  windows:
+    uses: ./.github/workflows/windows.yml

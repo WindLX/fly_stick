@@ -16,6 +16,7 @@ from fly_stick import (
 
 
 def test_public_constructors_and_description_defaults() -> None:
+    """Default descriptions and numeric-only items remain valid without HID fields."""
     assert DeviceItem(4).alias is None
     description = DeviceDescription()
     assert description.device_name == "Unknown Device"
@@ -28,6 +29,7 @@ def test_public_constructors_and_description_defaults() -> None:
 
 
 def test_description_rejects_duplicate_codes_and_effective_aliases() -> None:
+    """A numeric fallback key must not hide an explicitly named control."""
     with pytest.raises(ValueError, match="duplicate axes code"):
         DeviceDescription(axes=[DeviceItem(1), DeviceItem(1, "roll")])
     with pytest.raises(ValueError, match="duplicate axes alias key"):
@@ -37,6 +39,7 @@ def test_description_rejects_duplicate_codes_and_effective_aliases() -> None:
 
 
 def test_pool_uses_button_mode_name_without_old_alias() -> None:
+    """The Python keyword and the property have the same spelling."""
     pool = PyDevicePool({}, button_mode=DeviceButtonMode.trigger())
     assert pool.button_mode == DeviceButtonMode.trigger()
     with pytest.raises(TypeError):
@@ -44,6 +47,7 @@ def test_pool_uses_button_mode_name_without_old_alias() -> None:
 
 
 def test_pool_read_errors_and_timeout_types() -> None:
+    """Distinguish invalid arguments, inactive pools and unmatched devices."""
     pool = PyDevicePool({})
 
     async def run() -> None:
@@ -62,6 +66,7 @@ def test_pool_read_errors_and_timeout_types() -> None:
 
 
 def test_fetch_can_be_cancelled_and_stop_wakes_it() -> None:
+    """Cancellation frees the waiter slot; stopping wakes its successor."""
     pool = PyDevicePool({})
 
     async def run() -> None:
@@ -83,6 +88,7 @@ def test_fetch_can_be_cancelled_and_stop_wakes_it() -> None:
 
 
 def test_second_parallel_fetch_is_rejected_and_nowait_is_independent() -> None:
+    """Polling neither claims nor releases the reserved asynchronous reader."""
     pool = PyDevicePool({})
 
     async def run() -> None:

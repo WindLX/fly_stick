@@ -1,4 +1,4 @@
-"""FlyStick：Linux evdev 操纵杆的 Python 接口。
+"""FlyStick：Linux evdev 与 Windows GameInput 操纵杆的 Python 接口。
 
 对 Rust/PyO3 扩展 `fly_stick._core` 的公开类型与函数做统一导出，包括设备
 枚举与状态读取、TOML 设备描述与多设备状态池。

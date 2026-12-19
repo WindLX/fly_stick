@@ -5,99 +5,77 @@ use std::fs;
 use pyo3::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// A runtime code and its optional Windows cold-start selector.
+///
+/// HID usage is (usage page, usage ID), never a byte offset or a GameInput index.
+/// Report and link collection only disambiguate repeated usages.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[pyclass(from_py_object)]
-/// Represents a single device item with a unique code and optional alias.
-///
-/// This structure is used to identify and reference specific device components
-/// or features within the system. Each device item has a mandatory numeric code
-/// for identification and an optional human-readable alias for convenience.
-///
-/// # Fields
-///
-/// * `code` - A unique 16-bit identifier for the device item
-/// * `alias` - An optional string alias that provides a more descriptive name
-///
-/// # Examples
-///
-/// ```rust
-/// let device_item = DeviceItem {
-///     code: 0x1001,
-///     alias: Some("Temperature Sensor".to_string()),
-/// };
-/// ```
-///
-/// # Python Integration
-///
-/// This struct is exposed to Python through PyO3, allowing both fields to be
-/// accessed as read-only properties from Python code.
 pub struct DeviceItem {
-    /// The code of the device item
     #[pyo3(get)]
     pub code: u16,
-    /// An alias for the device item, used for easier reference
     #[pyo3(get)]
     pub alias: Option<String>,
+    #[pyo3(get)]
+    pub hid_usage: Option<(u16, u16)>,
+    #[pyo3(get)]
+    pub hid_report_id: Option<u8>,
+    #[pyo3(get)]
+    pub hid_collection: Option<u16>,
 }
 
-#[pymethods]
-/// Creates a new `DeviceItem` with the specified code and optional alias.
-///
-/// # Arguments
-///
-/// * `code` - A 16-bit unsigned integer representing the device code
-/// * `alias` - An optional string alias for the device
-///
-/// # Returns
-///
-/// Returns a new instance of `DeviceItem` with the provided code and alias.
-///
-/// # Examples
-///
-/// ```
-/// let device = DeviceItem::new(0x1234, Some("My Device".to_string()));
-/// let device_no_alias = DeviceItem::new(0x5678, None);
-/// ```
 impl DeviceItem {
-    #[new]
-    #[pyo3(signature = (code, alias = None))]
     pub fn new(code: u16, alias: Option<String>) -> Self {
-        Self { code, alias }
+        Self {
+            code,
+            alias,
+            hid_usage: None,
+            hid_report_id: None,
+            hid_collection: None,
+        }
+    }
+
+    fn validate_selector(&self) -> Result<(), String> {
+        if self.hid_usage.is_none()
+            && (self.hid_report_id.is_some() || self.hid_collection.is_some())
+        {
+            return Err(format!(
+                "code {}: hid_report_id and hid_collection require hid_usage",
+                self.code
+            ));
+        }
+        Ok(())
     }
 }
 
+#[pymethods]
+impl DeviceItem {
+    #[new]
+    #[pyo3(signature = (code, alias=None, *, hid_usage=None, hid_report_id=None, hid_collection=None))]
+    fn from_python(
+        code: u16,
+        alias: Option<String>,
+        hid_usage: Option<(u16, u16)>,
+        hid_report_id: Option<u8>,
+        hid_collection: Option<u16>,
+    ) -> PyResult<Self> {
+        let item = Self {
+            code,
+            alias,
+            hid_usage,
+            hid_report_id,
+            hid_collection,
+        };
+        item.validate_selector()
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        Ok(item)
+    }
+}
+
+/// One physical device, matched by exact name and optionally by path.
+/// The three code namespaces are independent. Unlisted controls stay out of pool snapshots.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[pyclass(from_py_object)]
-/// Represents a complete description of an input device configuration.
-///
-/// This struct contains metadata about the device as well as definitions for all
-/// input elements (axes, buttons, and hats). It can be serialized/deserialized
-/// and exposed to Python via PyO3.
-///
-/// # Fields
-///
-/// * `device_name` - The required system device name (defaults to Unknown Device)
-/// * `device_path` - Optional node path used to disambiguate devices with the same name
-/// * `author` - Optional author information for the device configuration
-/// * `created` - Optional creation date/time information
-/// * `description` - Optional detailed description of the device
-/// * `axes` - Vector of axis input definitions (defaults to empty if not specified)
-/// * `buttons` - Vector of button input definitions (defaults to empty if not specified)
-/// * `hats` - Vector of hat/D-pad input definitions (defaults to empty if not specified)
-///
-/// # Examples
-///
-/// ```rust
-/// let device_desc = DeviceDescription {
-///     device_name: "Custom Joystick".to_string(),
-///     author: Some("John Doe".to_string()),
-///     created: Some("2024-01-01".to_string()),
-///     description: Some("A custom flight stick configuration".to_string()),
-///     axes: vec![],
-///     buttons: vec![],
-///     hats: vec![],
-/// };
-/// ```
 pub struct DeviceDescription {
     #[serde(default = "default_device_name")]
     #[pyo3(get)]
@@ -127,30 +105,7 @@ fn default_device_name() -> String {
 }
 
 #[pymethods]
-/// Represents a device description containing metadata and input configuration.
-///
-/// This struct holds information about a device including its name, author, creation date,
-/// description, and collections of input elements (axes, buttons, and hats). It provides
-/// functionality to create instances from TOML configuration files and build initial
-/// state representations for input handling.
-///
-/// # Fields
-/// * `device_name` - The name of the device
-/// * `author` - Optional author information
-/// * `created` - Optional creation date/time
-/// * `description` - Optional device description
-/// * `axes` - Collection of axis input items
-/// * `buttons` - Collection of button input items  
-/// * `hats` - Collection of hat/directional pad input items
-///
-/// # Examples
-/// ```rust
-/// // Create from TOML file
-/// let device = DeviceDescription::from_toml("config.toml")?;
-///
-/// // Build initial input state
-/// let state = device.build_state();
-/// ```
+/// Python and TOML constructors enforce the same code and alias constraints.
 impl DeviceDescription {
     #[new]
     #[pyo3(signature = (device_name=None, author=None, created=None, description=None, axes=None, buttons=None, hats=None, device_path=None))]
@@ -203,7 +158,7 @@ impl DeviceDescription {
     /// Build a state dictionary from the device description.
     ///
     /// # Returns
-    /// A HashMap with device state organized by type
+    /// An independent zero snapshot, not a read from hardware.
     pub fn build_state(&self) -> JoystickState {
         let mut input_data = JoystickState::new();
 
@@ -224,6 +179,7 @@ impl DeviceDescription {
 }
 
 impl DeviceDescription {
+    /// Validate each namespace separately, including collisions with decimal keys.
     pub fn validate(&self) -> Result<(), String> {
         if self.device_name.trim().is_empty() {
             return Err("device_name must not be empty".to_string());
@@ -243,6 +199,7 @@ impl DeviceDescription {
             let mut codes = std::collections::HashSet::new();
             let mut keys = std::collections::HashSet::new();
             for item in items {
+                item.validate_selector()?;
                 if !codes.insert(item.code) {
                     return Err(format!("duplicate {kind} code {}", item.code));
                 }
